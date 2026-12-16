@@ -226,11 +226,13 @@
     .card-info-left { min-width: 0; flex: 1; }
     .card-title {
       font-size: 15.5px; font-weight: 600; color: #ffffff; margin: 0;
-      line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      line-height: 1.25; overflow: hidden;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
     }
     .card-sub {
       font-size: 12px; font-weight: 400; color: var(--text-muted); margin: 2px 0 0 0;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      line-height: 1.3; overflow: hidden;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
     }
     .card-info-right {
       display: flex; align-items: center; gap: 7px; flex-shrink: 0;
@@ -242,8 +244,45 @@
       font-variant-numeric: tabular-nums;
     }
     .expand-chevron {
-      font-size: 11px; color: var(--text-muted); transition: transform 0.22s ease;
+      font-size: 15px; line-height: 1; color: var(--text-muted); transition: transform 0.22s ease;
     }
+
+    /* EMPTY STATE + FILTER SUMMARY */
+    .empty-state {
+      text-align: center; padding: 36px 18px; color: var(--text-muted); font-size: 13px;
+    }
+    .empty-state .empty-emoji { font-size: 34px; display: block; margin-bottom: 8px; }
+    .empty-state strong { color: #ffffff; display: block; font-size: 15px; margin-bottom: 4px; }
+    .clear-filters-btn {
+      background: rgba(245, 158, 11, 0.18); border: 1px solid var(--amber); color: var(--amber-light);
+      font-size: 11.5px; font-weight: 600; padding: 4px 11px; border-radius: 999px;
+      cursor: pointer; font-family: 'Poppins', sans-serif;
+    }
+    .clear-filters-btn:hover { background: rgba(245, 158, 11, 0.3); color: #ffffff; }
+    .empty-state .clear-filters-btn { margin-top: 12px; font-size: 13px; padding: 7px 16px; }
+
+    /* MAP COLOUR KEY */
+    .map-legend {
+      position: absolute; top: 54px; left: 12px; z-index: 20;
+      background: rgba(13, 21, 36, 0.94); border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 12px; backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+      color: #cbd5e1; font-size: 11px; font-family: 'Poppins', sans-serif;
+    }
+    .map-legend summary {
+      cursor: pointer; padding: 5px 11px; font-weight: 600; list-style: none; user-select: none;
+    }
+    .map-legend summary::-webkit-details-marker { display: none; }
+    .map-legend[open] summary { border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+    .legend-items { padding: 5px 6px 6px 6px; display: flex; flex-direction: column; gap: 1px; }
+    .legend-item {
+      display: flex; align-items: center; gap: 7px; background: transparent; border: none;
+      color: #cbd5e1; font-size: 11px; padding: 3px 6px; border-radius: 6px; cursor: pointer;
+      font-family: 'Poppins', sans-serif; text-align: left;
+    }
+    .legend-item:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
+    .legend-item.active { background: rgba(245, 158, 11, 0.2); color: var(--amber-light); font-weight: 600; }
+    .legend-dot { width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid #fff; flex-shrink: 0; }
+    .legend-note { padding: 2px 6px 0 6px; color: #64748b; font-size: 10px; }
     .place-item.expanded .expand-chevron {
       transform: rotate(180deg); color: var(--amber);
     }
@@ -538,7 +577,8 @@
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-top-bar">
           <span id="placesCount">Showing 52 spots</span>
-          <span style="color:#64748b">Tap card for details</span>
+          <span id="sidebarHint" style="color:#64748b">Tap a card for details</span>
+          <button type="button" id="sidebarClearBtn" class="clear-filters-btn" style="display:none">✕ Clear filters</button>
         </div>
         <div class="places-list" id="placesList">
           <!-- Populated by JS -->
@@ -554,11 +594,17 @@
           <button type="button" class="layer-pill" data-layer="dark" title="Sleek Dark Mode">🌙 Dark Mode</button>
         </div>
 
+        <details class="map-legend" id="mapLegend">
+          <summary>🎨 Pin colours</summary>
+          <div class="legend-items" id="legendItems"></div>
+          <div class="legend-note">Tap a colour to show only that area</div>
+        </details>
+
         <div id="map"></div>
 
         <div class="map-floating-tools">
-          <button class="map-tool-btn" id="recenterBtn" title="Recenter NYC">🎯</button>
-          <button class="map-tool-btn" id="locateBtn" title="My Location">📍</button>
+          <button class="map-tool-btn" id="recenterBtn" title="Zoom back out to see all spots" aria-label="Zoom back out to see all spots">🎯</button>
+          <button class="map-tool-btn" id="locateBtn" title="Show where I am" aria-label="Show where I am">📍</button>
         </div>
 
         <!-- Mobile Floating Toggle -->
@@ -596,14 +642,37 @@
       setTimeout(() => toast.classList.remove('show'), 2000);
     }
 
-    window.__copySpotLink = function(pid, btn) {
-      const u = new URL(window.location.href);
-      u.searchParams.set('place', pid);
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(u.toString()).then(() => showToast('Pizzeria link copied!'));
+    // The spot goes after a "#" so the link still works when the map is opened
+    // through htmlpreview.github.io (which breaks if anything is added after "?").
+    function spotLink(pid) {
+      return window.location.href.split('#')[0] + '#place=' + encodeURIComponent(pid);
+    }
+
+    function copyText(text, okMsg) {
+      const fallback = () => {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) {}
+        ta.remove();
+        if (ok) showToast(okMsg); else window.prompt('Copy this link:', text);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(() => showToast(okMsg), fallback);
       } else {
-        showToast('Link copied!');
+        fallback();
       }
+    }
+
+    function placeFromUrl() {
+      const m = window.location.hash.match(/place=([^&]+)/);
+      if (m) return decodeURIComponent(m[1]);
+      return new URLSearchParams(window.location.search).get('place');
+    }
+
+    window.__copySpotLink = function(pid, btn) {
+      copyText(spotLink(pid), 'Pizzeria link copied!');
     };
 
     window.__openSpotDrawer = function(pid) {
@@ -627,6 +696,86 @@
     let selectedPlaceId = null;
     let activeQuickChip = 'ALL';
     let isMobileListOpen = false;
+    let lastShownCount = PLACES.length;
+    let lastBounds = [];
+
+    function matchesRegion(p, val) {
+      return (p.region === val) ||
+        (val === 'Bronx' && p.region === 'The Bronx') ||
+        (val === 'New Haven, CT' && p.region === 'Connecticut');
+    }
+
+    function isFilterActive() {
+      return activeQuickChip !== 'ALL' ||
+        document.getElementById('crawlFilter').value !== 'ALL' ||
+        document.getElementById('regionFilter').value !== 'ALL' ||
+        !!document.getElementById('searchInput').value.trim();
+    }
+
+    // Counts are worked out from the data, so they stay right when new spots are added.
+    function refreshCounts() {
+      const n = PLACES.length;
+      const winners = PLACES.filter(p => p.won_years && p.won_years.length > 0).length;
+      const elite = PLACES.filter(p => p.best_score && p.best_score >= 4.0).length;
+      const setChip = (key, text) => {
+        const el = document.querySelector(`.filter-chip[data-chip="${key}"]`);
+        if (el) el.textContent = text;
+      };
+      setChip('ALL', `All ${n}`);
+      setChip('WINNERS', `🏆 Champions (${winners})`);
+      setChip('ELITE', `⭐ 4.0+ Elite (${elite})`);
+      const sub = document.querySelector('.brand-subtitle');
+      if (sub) sub.textContent = sub.textContent.replace(/^\d+/, n);
+      document.querySelectorAll('#regionFilter option').forEach(opt => {
+        const v = opt.value;
+        const count = v === 'ALL' ? n : PLACES.filter(p => matchesRegion(p, v)).length;
+        opt.textContent = opt.textContent.replace(/\(\d+\)/, `(${count})`);
+      });
+    }
+
+    function buildLegend() {
+      const box = document.getElementById('legendItems');
+      const legend = document.getElementById('mapLegend');
+      if (!box) return;
+      const regionSelect = document.getElementById('regionFilter');
+      box.innerHTML = '';
+      Array.from(regionSelect.options).forEach(opt => {
+        if (opt.value === 'ALL') return;
+        const count = PLACES.filter(p => matchesRegion(p, opt.value)).length;
+        if (!count) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'legend-item';
+        btn.setAttribute('data-region', opt.value);
+        btn.innerHTML = `<span class="legend-dot" style="background:${REGION_COLORS[opt.value] || '#f59e0b'}"></span>${opt.textContent}`;
+        btn.addEventListener('click', () => {
+          regionSelect.value = (regionSelect.value === opt.value) ? 'ALL' : opt.value;
+          selectedPlaceId = null;
+          if (map) map.closePopup();
+          render();
+        });
+        box.appendChild(btn);
+      });
+      // Open on big screens, folded away on phones so it doesn't cover the map.
+      if (legend && window.innerWidth >= 768) legend.open = true;
+    }
+
+    function resetAllFilters() {
+      document.getElementById('searchInput').value = '';
+      document.getElementById('searchClearBtn').style.display = 'none';
+      document.getElementById('crawlFilter').value = 'ALL';
+      document.getElementById('regionFilter').value = 'ALL';
+      document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+      document.querySelector('.filter-chip[data-chip="ALL"]').classList.add('active');
+      activeQuickChip = 'ALL';
+      selectedPlaceId = null;
+      render();
+      if (map) {
+        map.closePopup();
+        map.flyTo([40.735, -73.965], 11, { animate: true, duration: 0.6 });
+      }
+    }
+    window.__resetAll = resetAllFilters;
 
     const mobileToggleBtn = document.getElementById('mobileNavToggle');
     const mobileNavLabel = document.getElementById('mobileNavLabel');
@@ -641,7 +790,7 @@
         mobileNavIcon.textContent = '🗺️';
       } else {
         sidebarEl.classList.remove('mobile-open');
-        mobileNavLabel.textContent = 'List View (' + PLACES.length + ')';
+        mobileNavLabel.textContent = 'List View (' + lastShownCount + ')';
         mobileNavIcon.textContent = '📋';
         if (map) setTimeout(() => map.invalidateSize(), 100);
       }
@@ -722,12 +871,7 @@
           const hasCrawl = p.appearances.some(a => a.year == crawlVal);
           if (!hasCrawl) return false;
         }
-        if (regionVal !== 'ALL') {
-          const matchRegion = (p.region === regionVal) || 
-            (regionVal === 'Bronx' && (p.region === 'Bronx' || p.region === 'The Bronx')) ||
-            (regionVal === 'New Haven, CT' && (p.region === 'New Haven, CT' || p.region === 'Connecticut'));
-          if (!matchRegion) return false;
-        }
+        if (regionVal !== 'ALL' && !matchesRegion(p, regionVal)) return false;
 
         if (activeQuickChip === 'WINNERS' && (!p.won_years || p.won_years.length === 0)) return false;
         if (activeQuickChip === 'ELITE' && (!p.best_score || p.best_score < 4.0)) return false;
@@ -758,10 +902,31 @@
         return (b.best_score || 0) - (a.best_score || 0);
       });
 
-      document.getElementById('placesCount').textContent = `Showing ${filtered.length} spots`;
+      const filtersOn = isFilterActive();
+      lastShownCount = filtered.length;
+      document.getElementById('placesCount').textContent = filtersOn
+        ? `Showing ${filtered.length} of ${PLACES.length} spots`
+        : `Showing all ${PLACES.length} spots`;
+      document.getElementById('sidebarClearBtn').style.display = filtersOn ? '' : 'none';
+      document.getElementById('sidebarHint').style.display = filtersOn ? 'none' : '';
+      if (!isMobileListOpen) mobileNavLabel.textContent = 'List View (' + filtered.length + ')';
+      document.querySelectorAll('.legend-item').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-region') === regionVal);
+      });
 
       const listEl = document.getElementById('placesList');
       listEl.innerHTML = '';
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `
+          <div class="empty-state">
+            <span class="empty-emoji">🍕🔍</span>
+            <strong>No spots match</strong>
+            ${query ? `Nothing found for “${query.replace(/[<>&"]/g, '')}”.` : 'Try a different mix of filters.'}
+            <br/><button type="button" class="clear-filters-btn" onclick="window.__resetAll()">✕ Clear search &amp; filters</button>
+          </div>`;
+        if (window.innerWidth < 768 && !isMobileListOpen && query) showToast('No spots match your search');
+      }
 
       const currentBounds = [];
       const routeCoords = [];
@@ -980,6 +1145,7 @@
         });
       }
 
+      lastBounds = currentBounds;
       if (map && !skipFitBounds && currentBounds.length > 0) {
         if (crawlVal === 'ALL' && regionVal === 'ALL' && activeQuickChip === 'ALL' && !query) {
           map.setView([40.735, -73.965], 11);
@@ -1128,16 +1294,19 @@
 
       render();
 
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('place')) {
-        const pid = params.get('place');
-        if (markersById[pid]) {
-          setTimeout(() => handlePlaceSelect(pid, false), 350);
-        }
+      const pid = placeFromUrl();
+      if (pid && markersById[pid]) {
+        setTimeout(() => handlePlaceSelect(pid, false), 350);
       }
+      window.addEventListener('hashchange', () => {
+        const id = placeFromUrl();
+        if (id && markersById[id]) handlePlaceSelect(id, false);
+      });
     }
 
     function bootApp() {
+      refreshCounts();
+      buildLegend();
       render();
 
       document.getElementById('crawlFilter').addEventListener('change', () => render());
@@ -1146,15 +1315,43 @@
       const searchInput = document.getElementById('searchInput');
       const searchClearBtn = document.getElementById('searchClearBtn');
 
+      // Search updates the list straight away, then moves the map to the matches
+      // once typing pauses (so the map doesn't jump around on every letter).
+      let searchMoveTimer = null;
       searchInput.addEventListener('input', () => {
         searchClearBtn.style.display = searchInput.value ? 'flex' : 'none';
+        selectedPlaceId = null;
+        if (map) map.closePopup();
         render(true);
+        clearTimeout(searchMoveTimer);
+        searchMoveTimer = setTimeout(() => {
+          if (!map || lastBounds.length === 0) return;
+          if (searchInput.value.trim()) {
+            map.fitBounds(lastBounds, { padding: [50, 50], maxZoom: 15, animate: true });
+          }
+        }, 450);
+      });
+      searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          searchInput.blur();
+          if (window.innerWidth < 768 && lastShownCount > 0) setMobileView(true);
+        }
       });
 
       searchClearBtn.addEventListener('click', () => {
         searchInput.value = '';
         searchClearBtn.style.display = 'none';
-        render(true);
+        render();
+        searchInput.focus();
+      });
+
+      document.getElementById('sidebarClearBtn').addEventListener('click', resetAllFilters);
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (map) map.closePopup();
+        selectedPlaceId = null;
+        document.querySelectorAll('.place-item').forEach(el => el.classList.remove('expanded'));
       });
 
       document.querySelectorAll('.filter-chip').forEach(ch => {
@@ -1166,28 +1363,13 @@
         });
       });
 
-      document.getElementById('brandResetBtn').addEventListener('click', () => {
-        document.getElementById('searchInput').value = '';
-        document.getElementById('searchClearBtn').style.display = 'none';
-        document.getElementById('crawlFilter').value = 'ALL';
-        document.getElementById('regionFilter').value = 'ALL';
-        document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
-        document.querySelector('.filter-chip[data-chip="ALL"]').classList.add('active');
-        activeQuickChip = 'ALL';
-        selectedPlaceId = null;
-        render();
-        if (map) {
-          map.closePopup();
-          map.flyTo([40.735, -73.965], 11, { animate: true, duration: 0.6 });
-        }
-      });
+      document.getElementById('brandResetBtn').addEventListener('click', resetAllFilters);
 
       document.getElementById('recenterBtn').addEventListener('click', () => {
         if (!map) return;
         map.closePopup();
-        const isFilterActive = (activeQuickChip !== 'ALL' || document.getElementById('crawlFilter').value !== 'ALL' || document.getElementById('regionFilter').value !== 'ALL' || !!document.getElementById('searchInput').value);
-        if (isFilterActive && currentBounds && currentBounds.length > 0) {
-          map.fitBounds(currentBounds, { padding: [50, 50], maxZoom: 15, animate: true });
+        if (isFilterActive() && lastBounds.length > 0) {
+          map.fitBounds(lastBounds, { padding: [50, 50], maxZoom: 15, animate: true });
         } else {
           map.flyTo([40.735, -73.965], 11, { animate: true, duration: 0.6 });
         }
@@ -1217,10 +1399,8 @@
             text: 'Explore all 52 champion & contender pizzerias across 12 annual Pizza Crawls!',
             url: window.location.href
           }).catch(() => {});
-        } else if (navigator.clipboard) {
-          navigator.clipboard.writeText(window.location.href).then(() => {
-            showToast('Share link copied!');
-          });
+        } else {
+          copyText(window.location.href.split('#')[0], 'Share link copied!');
         }
       });
 

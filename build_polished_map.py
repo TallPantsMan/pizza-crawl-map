@@ -1502,6 +1502,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       selectedPlaceId = pid;
 
+      // Fold the colour key away so it doesn't cover the pizzeria's pop-up.
+      const legendEl = document.getElementById('mapLegend');
+      if (legendEl) legendEl.open = false;
+
       // Update sidebar accordion
       document.querySelectorAll('.place-item').forEach(el => {
         const isMatch = (el.getAttribute('data-id') === pid);

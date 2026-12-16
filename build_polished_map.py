@@ -271,10 +271,16 @@ if os.path.exists(curated_photos_path):
 else:
     curated_photos = {}
 
-curated_photos["arturos"] = [
-    "https://lh3.googleusercontent.com/gps-cs-s/ANWiy9RdrrLkpFLvfeiyHGy8_VayyMRdUVJjHVxYR_pUAPKw8lHsHR6SZ_4BjYshHG4ApImz_zo8_Z10GaDrKqoy982AHh7wDkrJgffFYjCcT3gn04ALqotdep3FCo_GfV7nIwcZ9EtSpV3ghuWM=w500-h360-k-no",
-    "https://lh3.googleusercontent.com/gps-cs-s/ANWiy9T_Zi7F_3XGMSi4cCTTGyDUfv0rjLviBvJigCbAppb66kmGQ9Qf5O7_TF4JTLw9brgXjJrfcXUZxlGmji7hKXsc4ZQy2tP5ci28DubdzUep-wvBqKatU0qP1Vr8INXh005hw4mNMkRn36g=w500-h360-k-no"
-]
+# Photos are stored in this repo's photos/ folder (Google's photo links expire).
+# Relative paths like "photos/x.jpg" are turned into full links here, so the map
+# also works when opened through htmlpreview.github.io.
+PHOTO_BASE = os.environ.get(
+    "PHOTO_BASE",
+    "https://raw.githubusercontent.com/TallPantsMan/pizza-crawl-map/main/",
+)
+
+def resolve_photos(photos):
+    return [u if u.startswith(("http://", "https://", "data:")) else PHOTO_BASE + u for u in photos]
 
 # Enrich each place object
 for p in PIZZA_PLACES:
@@ -285,11 +291,10 @@ for p in PIZZA_PLACES:
     p["status"] = ext.get("status", "Open")
     dlat, dlng = DISPLAY_OFFSETS.get(pid, (0.0, 0.0))
     p["display_lat"] = round(p["lat"] + dlat, 6)
-    if "photos" not in p or not p["photos"]:
-        p["photos"] = curated_photos.get(pid, [
-            "https://lh3.googleusercontent.com/gps-cs-s/ANWiy9QCwj8XAzg4-c_FOAlFxrWUtgHaPpTy1fNoIVKeLZ4opMpJG8aAl5OnQZJc2P-zzPBVAKM8HgRQm5w3azfZaETpQ90Lhz1LuXlF8GbrJItsOmUzO2_uVwNHkXQh6Kz_d2pdUhFk=w500-h360-k-no",
-            "https://lh3.googleusercontent.com/gps-cs-s/ANWiy9Sx-xcEAIHYV1Juk-D4a4lL5lCF6GQZ4qCol1qYYJSIDXYXsAqVcwxliAtr-QtmFXvRHnn_IZyPq29hX8nIOS4ZQ40ahB0WXGq8WXYu51VaKJqIawcEM_9v-sD_o7Z2o5noKGF1=w500-h360-k-no"
-        ])
+    old_google_links = p.get("photos") and all("googleusercontent.com" in u for u in p["photos"])
+    if not p.get("photos") or (old_google_links and pid in curated_photos):
+        p["photos"] = curated_photos.get(pid, [])
+    p["photos"] = resolve_photos(p["photos"])
     p["appearances_count"] = len(p["appearances"])
 
 # Map crawl winners accurately from CRAWLS_META

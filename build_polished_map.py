@@ -291,8 +291,13 @@ for p in PIZZA_PLACES:
     p["status"] = ext.get("status", "Open")
     dlat, dlng = DISPLAY_OFFSETS.get(pid, (0.0, 0.0))
     p["display_lat"] = round(p["lat"] + dlat, 6)
-    old_google_links = p.get("photos") and all("googleusercontent.com" in u for u in p["photos"])
-    if not p.get("photos") or (old_google_links and pid in curated_photos):
+    # Use the photos saved in the repo whenever we have them, so swapping a file
+    # in photos/ + final_curated_photos.json is all it takes to change a picture.
+    replaceable = p.get("photos") and all(
+        ("googleusercontent.com" in u) or u.startswith(PHOTO_BASE + "photos/") or u.startswith("photos/")
+        for u in p["photos"]
+    )
+    if not p.get("photos") or (replaceable and pid in curated_photos):
         p["photos"] = curated_photos.get(pid, [])
     p["photos"] = resolve_photos(p["photos"])
     p["appearances_count"] = len(p["appearances"])
